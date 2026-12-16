@@ -1,0 +1,1 @@
+{"description": "Twin Pictures \u2014 an original spot-the-difference game, three scenes, seven differences each \u2014 make.fun bounty entry", "engines": {"node": ">=22.18"}, "license": "MIT", "name": "spot-difference-game", "type": "module", "version": "1.0.0"}
