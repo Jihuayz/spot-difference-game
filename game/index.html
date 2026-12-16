@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Twin Pictures — a spot-the-difference game</title>
+<title>Double Take — Spot the Difference</title>
 <style>
-  html, body { margin: 0; padding: 0; background: #1d2733; height: 100%; }
-  body { display: flex; align-items: center; justify-content: center; }
-  canvas { display: block; width: min(100vw, 177.78vh); height: auto; background: #243447; cursor: crosshair; }
+  html, body { margin: 0; padding: 0; min-height: 100%; background: #14202e; }
+  body { display: grid; place-items: center; min-height: 100vh; }
+  canvas { display: block; width: min(100vw, 177.78vh); height: auto; background: #1b2c3f; cursor: crosshair; }
 </style>
 </head>
 <body>
-<canvas id="game" width="1280" height="720" aria-label="Twin Pictures spot the difference game"></canvas>
+<canvas id="stage" width="1280" height="720" tabindex="0" aria-label="Double Take, a spot the difference game. Click a difference in either picture, or move the crosshair with the arrow keys and press Enter."></canvas>
 <script type="module" src="src/game.js"></script>
 </body>
 </html>

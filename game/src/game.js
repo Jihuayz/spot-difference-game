@@ -1,873 +1,831 @@
-// Twin Pictures — an original spot-the-difference game.
-// Two near-identical pictures sit side by side; click (or move the
-// crosshair with the arrow keys and press Enter) on a difference in
-// either picture to ring it on both. Three scenes, seven differences
-// each, a mistakes counter, a timer, and three hints per scene.
-// Everything is drawn with canvas shapes: no images, no network.
-const cv = document.getElementById('game');
-const ctx = cv.getContext('2d');
-const W = 1280, H = 720;
-// Picture panels: left and right, each 560x470 inside the frame.
-const PANEL = { y: 150, w: 560, h: 470, lx: 40, rx: 680 };
+// Double Take — an original spot-the-difference game.
+// Everything is painted with canvas shapes at runtime: no images, no fonts,
+// no network. Two near-identical pictures sit side by side; seven details in
+// each scene have been quietly changed in the right-hand copy.
 
-// Each difference: normalised centre (x,y in 0..1 of a panel), a hit
-// radius in panel pixels, and a label shown once it is found. The
-// scene painters below read `side` ('L' original, 'R' altered) and
-// change exactly these seven things on the right-hand picture.
-const LEVELS = [
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const W = 1280;
+const H = 720;
+
+// The two picture frames. Difference coordinates are stored as fractions of
+// a frame, so the same point maps onto either copy.
+const FRAMES = [
+  { x: 36, y: 148, w: 588, h: 472 },
+  { x: 656, y: 148, w: 588, h: 472 },
+];
+
+const SCENES = [
   {
-    name: 'Scene 1 · The Cozy Kitchen',
-    paint: paintKitchen,
+    id: 'meadow',
+    name: 'Meadow Picnic',
+    blurb: 'A sunny field, a kite, and one very smug cat.',
     diffs: [
-      { x: 0.16, y: 0.20, r: 52, label: 'the sun became a moon' },
-      { x: 0.50, y: 0.16, r: 44, label: 'the clock lost an hour' },
-      { x: 0.83, y: 0.24, r: 46, label: 'the picture changed' },
-      { x: 0.30, y: 0.58, r: 48, label: 'a mug went missing' },
-      { x: 0.62, y: 0.55, r: 50, label: 'the apples turned green' },
-      { x: 0.86, y: 0.62, r: 52, label: 'the lamp switched off' },
-      { x: 0.45, y: 0.86, r: 58, label: 'the cat changed colour' },
+      { x: 0.845, y: 0.145, r: 0.075, label: 'the sun changed colour' },
+      { x: 0.215, y: 0.135, r: 0.085, label: 'a cloud lost its puff' },
+      { x: 0.52, y: 0.205, r: 0.06, label: 'an extra bird joined the flock' },
+      { x: 0.155, y: 0.47, r: 0.065, label: 'an apple vanished from the tree' },
+      { x: 0.705, y: 0.53, r: 0.06, label: 'the cottage window went dark' },
+      { x: 0.455, y: 0.345, r: 0.065, label: 'the kite swapped its stripes' },
+      { x: 0.33, y: 0.845, r: 0.065, label: 'a picnic flower changed colour' },
     ],
   },
   {
-    name: 'Scene 2 · The Garden Gate',
-    paint: paintGarden,
+    id: 'harbor',
+    name: 'Harbour at Dusk',
+    blurb: 'Lighthouse, fishing boats and the last light.',
     diffs: [
-      { x: 0.14, y: 0.16, r: 52, label: 'a cloud drifted away' },
-      { x: 0.44, y: 0.22, r: 48, label: 'the bird flew off' },
-      { x: 0.78, y: 0.30, r: 56, label: 'an apple vanished' },
-      { x: 0.24, y: 0.78, r: 58, label: 'the tulips changed colour' },
-      { x: 0.41, y: 0.64, r: 78, label: 'the butterfly moved' },
-      { x: 0.82, y: 0.78, r: 52, label: 'the watering can tipped' },
-      { x: 0.62, y: 0.48, r: 44, label: 'a fence plank broke' },
+      { x: 0.13, y: 0.15, r: 0.07, label: 'the moon grew a crater' },
+      { x: 0.8, y: 0.42, r: 0.065, label: 'a lighthouse stripe is missing' },
+      { x: 0.42, y: 0.55, r: 0.075, label: 'the big sail turned teal' },
+      { x: 0.62, y: 0.3, r: 0.055, label: 'a star blinked out' },
+      { x: 0.24, y: 0.78, r: 0.06, label: 'the buoy lost its stripe' },
+      { x: 0.56, y: 0.72, r: 0.06, label: 'a cabin window lit up' },
+      { x: 0.9, y: 0.82, r: 0.06, label: 'a wave curl appeared' },
     ],
   },
   {
-    name: 'Scene 3 · The Harbor at Dusk',
-    paint: paintHarbor,
+    id: 'snow',
+    name: 'Snowy Village',
+    blurb: 'Lanterns, a snowman and fresh footprints.',
     diffs: [
-      { x: 0.82, y: 0.15, r: 50, label: 'the moon shrank' },
-      { x: 0.16, y: 0.34, r: 54, label: 'the lighthouse went dark' },
-      { x: 0.42, y: 0.52, r: 56, label: 'the sail changed colour' },
-      { x: 0.70, y: 0.42, r: 46, label: 'a gull disappeared' },
-      { x: 0.26, y: 0.78, r: 50, label: 'the buoy lost its stripe' },
-      { x: 0.58, y: 0.82, r: 52, label: 'a crate went missing' },
-      { x: 0.88, y: 0.70, r: 48, label: 'the flag flipped' },
+      { x: 0.5, y: 0.13, r: 0.065, label: 'the tree-top star changed colour' },
+      { x: 0.18, y: 0.3, r: 0.07, label: 'the chimney smoke curled away' },
+      { x: 0.78, y: 0.38, r: 0.06, label: 'a shop awning stripe flipped' },
+      { x: 0.34, y: 0.655, r: 0.06, label: 'the snowman lost a button' },
+      { x: 0.62, y: 0.58, r: 0.055, label: 'a lantern went out' },
+      { x: 0.86, y: 0.74, r: 0.065, label: 'the sled turned red' },
+      { x: 0.12, y: 0.82, r: 0.06, label: 'a footprint pair is missing' },
     ],
   },
 ];
 
-const state = {
-  screen: 'title', // title | hunt | clear | done
-  level: 0,
-  found: new Set(),
-  mistakes: 0,
-  hints: 3,
-  hintAt: -1,
-  hintUntil: 0,
-  startedAt: 0,
-  elapsed: 0,
-  totalTime: 0,
-  totalMistakes: 0,
-  cursor: { x: 0.5, y: 0.5, side: 'L' },
-  message: '',
-  messageUntil: 0,
-  shakeUntil: 0,
-};
-
-function startLevel(i) {
-  state.level = i;
-  state.found = new Set();
-  state.mistakes = 0;
-  state.hints = 3;
-  state.hintAt = -1;
-  state.startedAt = performance.now();
-  state.elapsed = 0;
-  state.screen = 'hunt';
-  state.message = 'Find all 7 differences — click either picture.';
-  state.messageUntil = performance.now() + 3500;
-}
-
-function remaining() {
-  return LEVELS[state.level].diffs.length - state.found.size;
-}
-
-function guess(nx, ny) {
-  if (state.screen !== 'hunt') return;
-  const diffs = LEVELS[state.level].diffs;
-  for (let i = 0; i < diffs.length; i++) {
-    if (state.found.has(i)) continue;
-    const d = diffs[i];
-    const dx = (nx - d.x) * PANEL.w;
-    const dy = (ny - d.y) * PANEL.h;
-    if (dx * dx + dy * dy <= d.r * d.r) {
-      state.found.add(i);
-      state.hintAt = -1;
-      state.message = `Found: ${d.label}. ${remaining()} to go.`;
-      state.messageUntil = performance.now() + 3000;
-      if (remaining() === 0) {
-        state.totalTime += state.elapsed;
-        state.totalMistakes += state.mistakes;
-        state.screen = state.level === LEVELS.length - 1 ? 'done' : 'clear';
-      }
-      return;
-    }
-  }
-  state.mistakes++;
-  state.shakeUntil = performance.now() + 250;
-  state.message = 'Not a difference — keep looking.';
-  state.messageUntil = performance.now() + 1800;
-}
-
-function useHint() {
-  if (state.screen !== 'hunt' || state.hints <= 0) return;
-  const open = LEVELS[state.level].diffs
-    .map((d, i) => i)
-    .filter((i) => !state.found.has(i));
-  if (!open.length) return;
-  state.hints--;
-  state.hintAt = open[Math.floor(Math.random() * open.length)];
-  state.hintUntil = performance.now() + 1600;
-}
-
-// ---------- small drawing helpers (panel-local coordinates) ----------
-function rr(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-}
-function circle(x, y, r, fill) {
-  ctx.fillStyle = fill;
+// ---- tiny drawing helpers -------------------------------------------------
+function disc(x, y, r, fill) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
   ctx.fill();
 }
-function text(str, x, y, size, fill, align = 'center', weight = 'bold') {
+function oval(x, y, rx, ry, fill, rot = 0) {
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
   ctx.fillStyle = fill;
-  ctx.font = `${weight} ${size}px Georgia, serif`;
+  ctx.fill();
+}
+function box(x, y, w, h, fill) {
+  ctx.fillStyle = fill;
+  ctx.fillRect(x, y, w, h);
+}
+function rbox(x, y, w, h, r, fill) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+function poly(points, fill) {
+  ctx.beginPath();
+  ctx.moveTo(points[0][0], points[0][1]);
+  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+function stroke(points, colour, width, cap = 'round') {
+  ctx.beginPath();
+  ctx.moveTo(points[0][0], points[0][1]);
+  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = width;
+  ctx.lineCap = cap;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+}
+function ring(x, y, r, colour, width) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+function star(x, y, r, fill, rot = -Math.PI / 2) {
+  const pts = [];
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    const a = rot + (i * Math.PI) / 5;
+    pts.push([x + Math.cos(a) * rad, y + Math.sin(a) * rad]);
+  }
+  poly(pts, fill);
+}
+function text(str, x, y, size, colour, align = 'center', weight = '700') {
+  ctx.font = `${weight} ${size}px system-ui, "Segoe UI", sans-serif`;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
+  ctx.fillStyle = colour;
   ctx.fillText(str, x, y);
 }
+// Deterministic scatter so both copies share identical decoration.
+function scatter(seed, n) {
+  const out = [];
+  let s = seed;
+  for (let i = 0; i < n; i++) {
+    s = (s * 1103515245 + 12345) % 2147483648;
+    const a = s / 2147483648;
+    s = (s * 1103515245 + 12345) % 2147483648;
+    out.push([a, s / 2147483648]);
+  }
+  return out;
+}
 
-// ---------- scene 1: kitchen ----------
-function paintKitchen(ox, oy, side) {
-  const R = side === 'R';
-  const X = (u) => ox + u * PANEL.w;
-  const Y = (v) => oy + v * PANEL.h;
-  // wall and floor
-  ctx.fillStyle = '#f3dfC2'; ctx.fillRect(ox, oy, PANEL.w, PANEL.h * 0.72);
-  ctx.fillStyle = '#b07a4a'; ctx.fillRect(ox, Y(0.72), PANEL.w, PANEL.h * 0.28);
-  ctx.strokeStyle = 'rgba(90,55,25,.35)'; ctx.lineWidth = 2;
-  for (let i = 0; i < 6; i++) {
-    ctx.beginPath(); ctx.moveTo(ox, Y(0.72) + i * 22); ctx.lineTo(ox + PANEL.w, Y(0.72) + i * 22); ctx.stroke();
+// ---- scene painters -------------------------------------------------------
+// Each painter receives a frame and `alt`: false for the left (original)
+// copy, true for the right copy where the seven details differ.
+function paintMeadow(f, alt) {
+  const X = (u) => f.x + u * f.w;
+  const Y = (v) => f.y + v * f.h;
+  const sky = ctx.createLinearGradient(0, f.y, 0, Y(0.62));
+  sky.addColorStop(0, '#7ec8f2');
+  sky.addColorStop(1, '#dff3ff');
+  box(f.x, f.y, f.w, f.h, '#dff3ff');
+  ctx.fillStyle = sky;
+  ctx.fillRect(f.x, f.y, f.w, f.h * 0.62);
+
+  // sun (difference 1: colour)
+  const sunC = alt ? '#ff8c42' : '#ffd93b';
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4 + 0.4;
+    stroke(
+      [[X(0.845) + Math.cos(a) * 42, Y(0.145) + Math.sin(a) * 42],
+       [X(0.845) + Math.cos(a) * 56, Y(0.145) + Math.sin(a) * 56]],
+      sunC, 6);
   }
-  // window with sun (left) / moon (right)  [diff 0]
-  rr(X(0.05), Y(0.06), 150, 150, 8); ctx.fillStyle = R ? '#2c3e63' : '#aee2f5'; ctx.fill();
-  ctx.strokeStyle = '#8a5a33'; ctx.lineWidth = 7; ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(X(0.05) + 75, Y(0.06)); ctx.lineTo(X(0.05) + 75, Y(0.06) + 150);
-  ctx.moveTo(X(0.05), Y(0.06) + 75); ctx.lineTo(X(0.05) + 150, Y(0.06) + 75); ctx.stroke();
-  if (R) {
-    circle(X(0.16), Y(0.20), 26, '#f6ead0');
-    circle(X(0.16) + 12, Y(0.20) - 8, 22, '#2c3e63');
-    circle(X(0.09), Y(0.12), 3, '#ffffff'); circle(X(0.24), Y(0.30), 3, '#ffffff');
-  } else {
-    circle(X(0.16), Y(0.20), 27, '#ffd93b');
-    ctx.strokeStyle = '#f4a91f'; ctx.lineWidth = 5;
-    for (let a = 0; a < 8; a++) {
-      const t = (a / 8) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(X(0.16) + Math.cos(t) * 34, Y(0.20) + Math.sin(t) * 34);
-      ctx.lineTo(X(0.16) + Math.cos(t) * 46, Y(0.20) + Math.sin(t) * 46);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.ellipse(X(0.24), Y(0.31), 30, 13, 0, 0, Math.PI * 2); ctx.fill();
-  }
-  // curtains
-  ctx.fillStyle = '#c65b4e';
-  ctx.fillRect(X(0.05), Y(0.06), 22, 150); ctx.fillRect(X(0.05) + 128, Y(0.06), 22, 150);
-  // wall clock: 4 o'clock (left) / 3 o'clock (right)  [diff 1]
-  circle(X(0.50), Y(0.16), 42, '#fffaf0');
-  ctx.strokeStyle = '#6b4423'; ctx.lineWidth = 6;
-  ctx.beginPath(); ctx.arc(X(0.50), Y(0.16), 42, 0, Math.PI * 2); ctx.stroke();
-  for (let i = 0; i < 12; i++) {
-    const t = (i / 12) * Math.PI * 2;
-    circle(X(0.50) + Math.sin(t) * 34, Y(0.16) - Math.cos(t) * 34, 2.5, '#6b4423');
-  }
-  const hour = R ? 3 : 4;
-  ctx.strokeStyle = '#333333'; ctx.lineWidth = 6; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(X(0.50), Y(0.16));
-  ctx.lineTo(X(0.50) + Math.sin((hour / 12) * Math.PI * 2) * 22,
-             Y(0.16) - Math.cos((hour / 12) * Math.PI * 2) * 22); ctx.stroke();
+  disc(X(0.845), Y(0.145), 36, sunC);
+  disc(X(0.83), Y(0.13), 5, '#8a5a12');
+  disc(X(0.862), Y(0.13), 5, '#8a5a12');
+  ctx.beginPath();
+  ctx.arc(X(0.845), Y(0.155), 14, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.strokeStyle = '#8a5a12';
   ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(X(0.50), Y(0.16)); ctx.lineTo(X(0.50), Y(0.16) - 32); ctx.stroke();
-  // framed picture: boat (left) / flower (right)  [diff 2]
-  rr(X(0.72), Y(0.08), 124, 104, 4); ctx.fillStyle = '#fdf6e3'; ctx.fill();
-  ctx.strokeStyle = '#6b4423'; ctx.lineWidth = 7; ctx.stroke();
-  if (R) {
-    ctx.strokeStyle = '#3e7d3a'; ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.moveTo(X(0.83), Y(0.34)); ctx.lineTo(X(0.83), Y(0.24)); ctx.stroke();
-    for (let a = 0; a < 6; a++) {
-      const t = (a / 6) * Math.PI * 2;
-      circle(X(0.83) + Math.cos(t) * 17, Y(0.20) + Math.sin(t) * 17, 12, '#e86aa0');
-    }
-    circle(X(0.83), Y(0.20), 10, '#ffd93b');
-  } else {
-    ctx.fillStyle = '#aee2f5'; ctx.fillRect(X(0.72) + 6, Y(0.08) + 6, 112, 58);
-    ctx.fillStyle = '#2e7fb8'; ctx.fillRect(X(0.72) + 6, Y(0.08) + 64, 112, 34);
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(X(0.83), Y(0.13)); ctx.lineTo(X(0.83), Y(0.27)); ctx.lineTo(X(0.89), Y(0.27));
-    ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#8a5a33';
-    ctx.beginPath();
-    ctx.moveTo(X(0.76), Y(0.29)); ctx.lineTo(X(0.90), Y(0.29));
-    ctx.lineTo(X(0.87), Y(0.34)); ctx.lineTo(X(0.79), Y(0.34));
-    ctx.closePath(); ctx.fill();
-  }
-  // counter and cabinets
-  ctx.fillStyle = '#7a9e7e'; ctx.fillRect(ox, Y(0.62), PANEL.w, PANEL.h * 0.10);
-  ctx.fillStyle = '#5d7f61';
-  for (let i = 0; i < 4; i++) ctx.fillRect(X(0.04 + i * 0.25), Y(0.64), 118, 34);
-  ctx.fillStyle = '#e8d8b8'; ctx.fillRect(ox, Y(0.60), PANEL.w, 12);
-  // kettle
-  ctx.fillStyle = '#b8c4cc';
-  ctx.beginPath(); ctx.ellipse(X(0.12), Y(0.55), 34, 28, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#7d8b94'; ctx.lineWidth = 6;
-  ctx.beginPath(); ctx.arc(X(0.12), Y(0.52), 24, Math.PI, 0); ctx.stroke();
-  ctx.fillStyle = '#7d8b94';
-  ctx.beginPath(); ctx.moveTo(X(0.12) + 28, Y(0.56)); ctx.lineTo(X(0.12) + 52, Y(0.48));
-  ctx.lineTo(X(0.12) + 34, Y(0.60)); ctx.closePath(); ctx.fill();
-  // mugs: three (left) / two (right)  [diff 3]
-  const mugs = R ? [[0.24, '#c65b4e'], [0.36, '#2e7fb8']]
-                 : [[0.24, '#c65b4e'], [0.30, '#e9a13b'], [0.36, '#2e7fb8']];
-  for (const [u, col] of mugs) {
-    rr(X(u) - 17, Y(0.58) - 34, 34, 34, 5); ctx.fillStyle = col; ctx.fill();
-    ctx.strokeStyle = col; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.arc(X(u) + 22, Y(0.58) - 17, 10, -1.2, 1.2); ctx.stroke();
-  }
-  // fruit bowl: red apples (left) / green apples (right)  [diff 4]
-  const apple = R ? '#7ac74f' : '#d93b3b';
-  circle(X(0.57), Y(0.53), 19, apple); circle(X(0.62), Y(0.50), 20, apple);
-  circle(X(0.67), Y(0.53), 19, apple);
-  ctx.strokeStyle = '#5d7f3a'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(X(0.62), Y(0.50) - 18); ctx.lineTo(X(0.62) + 6, Y(0.50) - 30); ctx.stroke();
-  ctx.fillStyle = '#8a5a33';
-  ctx.beginPath(); ctx.ellipse(X(0.62), Y(0.57), 62, 18, 0, 0, Math.PI); ctx.fill();
-  ctx.fillRect(X(0.62) - 62, Y(0.57) - 4, 124, 6);
-  // hanging lamp: lit (left) / dark (right)  [diff 5]
-  ctx.strokeStyle = '#444444'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(X(0.86), oy); ctx.lineTo(X(0.86), Y(0.50)); ctx.stroke();
-  if (!R) {
-    const g = ctx.createRadialGradient(X(0.86), Y(0.62), 6, X(0.86), Y(0.62), 95);
-    g.addColorStop(0, 'rgba(255,214,110,.85)');
-    g.addColorStop(1, 'rgba(255,214,110,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(X(0.86), Y(0.62), 95, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.fillStyle = R ? '#8d99a4' : '#e9a13b';
-  ctx.beginPath();
-  ctx.moveTo(X(0.86) - 44, Y(0.62)); ctx.lineTo(X(0.86) + 44, Y(0.62));
-  ctx.lineTo(X(0.86) + 18, Y(0.50)); ctx.lineTo(X(0.86) - 18, Y(0.50));
-  ctx.closePath(); ctx.fill();
-  circle(X(0.86), Y(0.63), 11, R ? '#c9d2d9' : '#ffe9a8');
-  // rug
-  ctx.fillStyle = '#a34a5e';
-  ctx.beginPath(); ctx.ellipse(X(0.45), Y(0.90), 190, 42, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#c97b8c';
-  ctx.beginPath(); ctx.ellipse(X(0.45), Y(0.90), 140, 30, 0, 0, Math.PI * 2); ctx.fill();
-  // cat on the rug: orange (left) / grey (right)  [diff 6]
-  const fur = R ? '#8d99a4' : '#e07b39';
-  const furDark = R ? '#6e7a84' : '#c25e24';
-  ctx.fillStyle = fur;
-  ctx.beginPath(); ctx.ellipse(X(0.45), Y(0.87), 58, 30, 0, 0, Math.PI * 2); ctx.fill();
-  circle(X(0.45) - 52, Y(0.83), 26, fur);
-  ctx.beginPath();
-  ctx.moveTo(X(0.45) - 72, Y(0.83) - 16); ctx.lineTo(X(0.45) - 66, Y(0.83) - 40);
-  ctx.lineTo(X(0.45) - 50, Y(0.83) - 22); ctx.closePath(); ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(X(0.45) - 44, Y(0.83) - 24); ctx.lineTo(X(0.45) - 34, Y(0.83) - 42);
-  ctx.lineTo(X(0.45) - 28, Y(0.83) - 18); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = furDark; ctx.lineWidth = 11; ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(X(0.45) + 52, Y(0.88));
-  ctx.quadraticCurveTo(X(0.45) + 96, Y(0.86), X(0.45) + 92, Y(0.76));
   ctx.stroke();
-  ctx.strokeStyle = '#333333'; ctx.lineWidth = 3.5;
-  ctx.beginPath(); ctx.arc(X(0.45) - 60, Y(0.83), 6, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-  ctx.beginPath(); ctx.arc(X(0.45) - 40, Y(0.83), 6, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-  circle(X(0.45) - 50, Y(0.85), 4, '#c65b7a');
-  // plant on the counter
-  ctx.fillStyle = '#c65b4e';
-  ctx.beginPath();
-  ctx.moveTo(X(0.95) - 20, Y(0.60)); ctx.lineTo(X(0.95) + 20, Y(0.60));
-  ctx.lineTo(X(0.95) + 14, Y(0.60) - 30); ctx.lineTo(X(0.95) - 14, Y(0.60) - 30);
-  ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = '#3e7d3a'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-  for (const a of [-0.9, -0.45, 0, 0.45, 0.9]) {
-    ctx.beginPath();
-    ctx.moveTo(X(0.95), Y(0.60) - 28);
-    ctx.quadraticCurveTo(X(0.95) + Math.sin(a) * 26, Y(0.60) - 58,
-                         X(0.95) + Math.sin(a) * 40, Y(0.60) - 76 + Math.abs(a) * 18);
-    ctx.stroke();
-  }
-}
 
-// ---------- scene 2: garden ----------
-function paintGarden(ox, oy, side) {
-  const R = side === 'R';
-  const X = (u) => ox + u * PANEL.w;
-  const Y = (v) => oy + v * PANEL.h;
-  // sky and grass
-  const sky = ctx.createLinearGradient(ox, oy, ox, Y(0.62));
-  sky.addColorStop(0, '#8fd3f4'); sky.addColorStop(1, '#dff4fd');
-  ctx.fillStyle = sky; ctx.fillRect(ox, oy, PANEL.w, PANEL.h * 0.62);
-  ctx.fillStyle = '#69b455'; ctx.fillRect(ox, Y(0.62), PANEL.w, PANEL.h * 0.38);
-  ctx.fillStyle = '#57a047';
-  for (let i = 0; i < 40; i++) {
-    const gx = ox + ((i * 137) % PANEL.w);
-    const gy = Y(0.66) + ((i * 53) % 140);
-    ctx.fillRect(gx, gy, 3, 12);
-  }
-  // sun
-  circle(X(0.92), Y(0.13), 30, '#ffd93b');
-  ctx.strokeStyle = '#f4a91f'; ctx.lineWidth = 5;
-  for (let a = 0; a < 8; a++) {
-    const t = (a / 8) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(X(0.92) + Math.cos(t) * 38, Y(0.13) + Math.sin(t) * 38);
-    ctx.lineTo(X(0.92) + Math.cos(t) * 50, Y(0.13) + Math.sin(t) * 50);
-    ctx.stroke();
-  }
-  // clouds: two (left) / one (right)  [diff 0]
-  const cloud = (u, v, s) => {
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.ellipse(X(u), Y(v), 52 * s, 20 * s, 0, 0, Math.PI * 2);
-    ctx.ellipse(X(u) - 30 * s, Y(v) + 6 * s, 34 * s, 15 * s, 0, 0, Math.PI * 2);
-    ctx.ellipse(X(u) + 32 * s, Y(v) + 6 * s, 36 * s, 16 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
+  // clouds (difference 2: the left cloud loses a puff)
+  const cloud = (cx, cy, s, puffs) => {
+    for (const [dx, dy, r] of puffs) disc(cx + dx * s, cy + dy * s, r * s, '#ffffff');
+    oval(cx, cy + 12 * s, 52 * s, 17 * s, '#ffffff');
   };
-  if (!R) cloud(0.14, 0.16, 1);
-  cloud(0.62, 0.11, 0.8);
-  // bird on the wire: present (left) / gone (right)  [diff 1]
-  ctx.strokeStyle = '#5a6b76'; ctx.lineWidth = 3;
+  cloud(X(0.215), Y(0.135), 1,
+    alt ? [[-34, 4, 22], [30, 6, 24]]
+        : [[-34, 4, 22], [0, -14, 30], [34, 4, 24]]);
+  cloud(X(0.62), Y(0.1), 0.7, [[-30, 4, 20], [0, -12, 27], [30, 4, 21]]);
+
+  // birds (difference 3: one extra)
+  const bird = (bx, by, s) => {
+    ctx.beginPath();
+    ctx.arc(bx - 11 * s, by, 11 * s, Math.PI * 1.08, Math.PI * 1.92);
+    ctx.arc(bx + 11 * s, by, 11 * s, Math.PI * 1.08, Math.PI * 1.92);
+    ctx.strokeStyle = '#2c4a63';
+    ctx.lineWidth = 3.4;
+    ctx.stroke();
+  };
+  bird(X(0.47), Y(0.19), 1);
+  bird(X(0.565), Y(0.225), 0.8);
+  if (alt) bird(X(0.52), Y(0.205), 0.95);
+
+  // rolling hills and meadow
+  oval(X(0.18), Y(0.72), 300, 120, '#8fd07a');
+  oval(X(0.85), Y(0.74), 320, 130, '#7cc46a');
+  box(f.x, Y(0.68), f.w, f.h * 0.32, '#69b857');
+  oval(X(0.5), Y(1.04), 420, 110, '#5cab4c');
+
+  // kite (difference 6: stripes swap)
+  const kx = X(0.455), ky = Y(0.345);
+  stroke([[kx, ky + 44], [kx - 26, ky + 96], [kx + 8, ky + 140]], '#5b4632', 2.5);
+  for (const [tx, ty] of [[kx - 14, ky + 72], [kx - 8, ky + 112]]) {
+    poly([[tx - 9, ty], [tx + 9, ty - 6], [tx + 9, ty + 8]], '#e4572e');
+  }
+  poly([[kx, ky - 46], [kx + 34, ky], [kx, ky + 46]], alt ? '#2a9d8f' : '#e4572e');
+  poly([[kx, ky - 46], [kx - 34, ky], [kx, ky + 46]], alt ? '#e4572e' : '#2a9d8f');
+  stroke([[kx, ky - 46], [kx, ky + 46]], '#ffffff', 3);
+
+  // apple tree (difference 4: one apple gone)
+  box(X(0.145), Y(0.55), 16, 120, '#7a4a26');
+  stroke([[X(0.155), Y(0.6)], [X(0.09), Y(0.5)]], '#7a4a26', 9);
+  stroke([[X(0.155), Y(0.58)], [X(0.23), Y(0.48)]], '#7a4a26', 9);
+  disc(X(0.155), Y(0.42), 66, '#3e8e4f');
+  disc(X(0.09), Y(0.5), 44, '#47a05a');
+  disc(X(0.225), Y(0.5), 46, '#35934a');
+  disc(X(0.155), Y(0.35), 42, '#4cab62');
+  const apples = [[0.1, 0.4], [0.21, 0.38], [0.24, 0.52], [0.08, 0.54], [0.18, 0.3]];
+  for (const [ax, ay] of apples) disc(X(ax), Y(ay), 8, '#e63946');
+  if (!alt) disc(X(0.155), Y(0.47), 9, '#e63946');
+
+  // cottage (difference 5: window goes dark)
+  box(X(0.63), Y(0.47), 150, 108, '#fff3d6');
+  poly([[X(0.61), Y(0.47)], [X(0.755), Y(0.345)], [X(0.9), Y(0.47)]], '#c1553b');
+  box(X(0.815), Y(0.36), 22, 44, '#9c6644');
+  rbox(X(0.665), Y(0.485), 48, 48, 5, '#ffffff');
+  box(X(0.672), Y(0.492), 34, 34, alt ? '#33424f' : '#ffd93b');
+  stroke([[X(0.705), Y(0.492)], [X(0.705), Y(0.565)]], '#ffffff', 4);
+  rbox(X(0.79), Y(0.52), 42, 84, 16, '#8a5a33');
+  disc(X(0.852), Y(0.61), 4.5, '#ffd93b');
+
+  // fence along the back of the field
+  for (let i = 0; i < 9; i++) {
+    const fx = X(0.3) + i * 34;
+    if (fx > X(0.62)) break;
+    box(fx, Y(0.655), 7, 34, '#e8dcc3');
+    poly([[fx, Y(0.655)], [fx + 3.5, Y(0.64)], [fx + 7, Y(0.655)]], '#e8dcc3');
+  }
+  box(X(0.3), Y(0.675), 190, 5, '#e8dcc3');
+
+  // picnic blanket, basket and cat
+  poly([[X(0.36), Y(0.9)], [X(0.62), Y(0.9)], [X(0.68), Y(0.985)], [X(0.3), Y(0.985)]], '#e4572e');
+  poly([[X(0.425), Y(0.9)], [X(0.5), Y(0.9)], [X(0.52), Y(0.985)], [X(0.42), Y(0.985)]], '#f6f1e7');
+  poly([[X(0.36), Y(0.938)], [X(0.65), Y(0.938)], [X(0.68), Y(0.985)], [X(0.3), Y(0.985)]], '#f6f1e7');
+  rbox(X(0.545), Y(0.865), 52, 34, 6, '#b07d48');
   ctx.beginPath();
-  ctx.moveTo(ox, Y(0.30));
-  ctx.quadraticCurveTo(X(0.5), Y(0.36), ox + PANEL.w, Y(0.28));
+  ctx.arc(X(0.59), Y(0.865), 24, Math.PI, 0);
+  ctx.strokeStyle = '#8a5a33';
+  ctx.lineWidth = 6;
   ctx.stroke();
-  if (!R) {
-    ctx.fillStyle = '#3b6ea5';
-    ctx.beginPath(); ctx.ellipse(X(0.44), Y(0.27), 30, 20, -0.25, 0, Math.PI * 2); ctx.fill();
-    circle(X(0.44) + 26, Y(0.27) - 14, 14, '#3b6ea5');
-    ctx.fillStyle = '#f4a91f';
-    ctx.beginPath();
-    ctx.moveTo(X(0.44) + 38, Y(0.27) - 14); ctx.lineTo(X(0.44) + 54, Y(0.27) - 9);
-    ctx.lineTo(X(0.44) + 38, Y(0.27) - 5); ctx.closePath(); ctx.fill();
-    circle(X(0.44) + 30, Y(0.27) - 17, 3.5, '#1d2733');
-    ctx.fillStyle = '#2c557f';
-    ctx.beginPath(); ctx.ellipse(X(0.44) - 4, Y(0.27), 20, 11, -0.35, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#333333'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(X(0.44) - 4, Y(0.27) + 18); ctx.lineTo(X(0.44) - 4, Y(0.27) + 30); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(X(0.44) + 8, Y(0.27) + 17); ctx.lineTo(X(0.44) + 8, Y(0.27) + 29); ctx.stroke();
+  // cat sitting on the blanket corner
+  oval(X(0.4), Y(0.905), 26, 20, '#f2a65a');
+  disc(X(0.4), Y(0.862), 17, '#f2a65a');
+  poly([[X(0.378), Y(0.845)], [X(0.382), Y(0.818)], [X(0.396), Y(0.84)]], '#f2a65a');
+  poly([[X(0.404), Y(0.84)], [X(0.418), Y(0.818)], [X(0.422), Y(0.845)]], '#f2a65a');
+  disc(X(0.393), Y(0.86), 2.6, '#263238');
+  disc(X(0.408), Y(0.86), 2.6, '#263238');
+  stroke([[X(0.425), Y(0.915)], [X(0.46), Y(0.885)]], '#f2a65a', 8);
+
+  // scattered wildflowers; the big one by the blanket is difference 7
+  for (const [u, v] of scatter(41, 26)) {
+    const fx = X(0.04 + u * 0.92);
+    const fy = Y(0.72 + v * 0.25);
+    disc(fx, fy, 3.4, ['#ffffff', '#ffd93b', '#ff8fab'][Math.floor(u * 3) % 3]);
   }
-  // apple tree: five apples (left) / four (right)  [diff 2]
-  ctx.fillStyle = '#7a4a26';
-  ctx.beginPath();
-  ctx.moveTo(X(0.78) - 16, Y(0.66)); ctx.lineTo(X(0.78) - 7, Y(0.38));
-  ctx.lineTo(X(0.78) + 7, Y(0.38)); ctx.lineTo(X(0.78) + 16, Y(0.66));
-  ctx.closePath(); ctx.fill();
-  circle(X(0.78), Y(0.30), 78, '#3e7d3a');
-  circle(X(0.70), Y(0.38), 52, '#4c8f46');
-  circle(X(0.87), Y(0.38), 50, '#4c8f46');
-  const apples = [[0.71, 0.26], [0.80, 0.20], [0.87, 0.34], [0.73, 0.42], [0.83, 0.44]];
-  apples.forEach(([u, v], i) => {
-    if (R && i === 1) return; // the top apple vanished
-    circle(X(u), Y(v), 12, '#d93b3b');
-    circle(X(u) - 4, Y(v) - 4, 3.5, '#ffb3b3');
-  });
-  // fence, one plank broken on the right  [diff 6]
-  ctx.fillStyle = '#c9a06a';
-  ctx.fillRect(ox, Y(0.55), PANEL.w, 10);
-  ctx.fillRect(ox, Y(0.63), PANEL.w, 10);
-  for (let i = 0; i < 10; i++) {
-    const px = X(0.03 + i * 0.105);
-    const broken = R && i === 6;
-    ctx.fillStyle = '#dbb57e';
-    if (broken) {
-      ctx.save();
-      ctx.translate(px + 14, Y(0.66));
-      ctx.rotate(0.5);
-      ctx.fillRect(-14, -46, 28, 46);
-      ctx.restore();
-      ctx.fillRect(px, Y(0.46), 28, 26);
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(px, Y(0.66)); ctx.lineTo(px, Y(0.48));
-      ctx.lineTo(px + 14, Y(0.44)); ctx.lineTo(px + 28, Y(0.48));
-      ctx.lineTo(px + 28, Y(0.66)); ctx.closePath(); ctx.fill();
+  const flower = (fx, fy, petal) => {
+    stroke([[fx, fy + 8], [fx, fy + 30]], '#2f7d3c', 4);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      disc(fx + Math.cos(a) * 11, fy + Math.sin(a) * 11, 8, petal);
     }
+    disc(fx, fy, 7, '#ffd93b');
+  };
+  flower(X(0.33), Y(0.845), alt ? '#9b5de5' : '#ff5d8f');
+  flower(X(0.13), Y(0.8), '#ffffff');
+  flower(X(0.9), Y(0.86), '#ff8fab');
+}
+
+function paintHarbor(f, alt) {
+  const X = (u) => f.x + u * f.w;
+  const Y = (v) => f.y + v * f.h;
+  const sky = ctx.createLinearGradient(0, f.y, 0, Y(0.66));
+  sky.addColorStop(0, '#1d3557');
+  sky.addColorStop(0.7, '#457b9d');
+  sky.addColorStop(1, '#f4a261');
+  ctx.fillStyle = sky;
+  ctx.fillRect(f.x, f.y, f.w, f.h * 0.66);
+  box(f.x, Y(0.66), f.w, f.h * 0.34, '#175676');
+  oval(X(0.5), Y(0.68), 380, 26, '#1d6a8a');
+
+  // stars (difference 4: one blinks out)
+  for (const [u, v] of scatter(97, 34)) {
+    disc(X(0.03 + u * 0.94), Y(0.04 + v * 0.34), 2, 'rgba(255,255,255,0.85)');
   }
-  // path
-  ctx.fillStyle = '#e6d3a8';
-  ctx.beginPath();
-  ctx.moveTo(X(0.40), Y(1.0)); ctx.lineTo(X(0.46), Y(0.66));
-  ctx.lineTo(X(0.56), Y(0.66)); ctx.lineTo(X(0.66), Y(1.0));
-  ctx.closePath(); ctx.fill();
-  // tulips: red (left) / purple (right)  [diff 3]
-  const tulip = R ? '#9b59c9' : '#d93b5e';
-  for (let i = 0; i < 5; i++) {
-    const u = 0.10 + i * 0.07;
-    const v = 0.80 + (i % 2) * 0.06;
-    ctx.strokeStyle = '#3e7d3a'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(X(u), Y(v) + 52); ctx.lineTo(X(u), Y(v) + 8); ctx.stroke();
-    ctx.fillStyle = tulip;
+  if (!alt) star(X(0.62), Y(0.3), 11, '#ffe8a3');
+
+  // moon (difference 1: a crater appears)
+  disc(X(0.13), Y(0.15), 34, '#f7ead1');
+  disc(X(0.115), Y(0.135), 7, '#e3d3ae');
+  disc(X(0.15), Y(0.175), 5, '#e3d3ae');
+  if (alt) disc(X(0.13), Y(0.15), 10, '#cbb98d');
+  oval(X(0.13), Y(0.72), 46, 7, 'rgba(247,234,209,0.35)');
+  oval(X(0.13), Y(0.79), 62, 6, 'rgba(247,234,209,0.22)');
+
+  // distant headland + lighthouse (difference 2: a stripe goes missing)
+  poly([[X(0.68), Y(0.66)], [X(0.78), Y(0.56)], [X(1), Y(0.6)], [X(1), Y(0.66)]], '#264653');
+  const lx = X(0.8);
+  poly([[lx - 26, Y(0.6)], [lx - 17, Y(0.26)], [lx + 17, Y(0.26)], [lx + 26, Y(0.6)]], '#f6f1e7');
+  const stripe = (v0, v1, colour) => {
+    const w0 = 26 - (0.6 - v0) * 26;
+    const w1 = 26 - (0.6 - v1) * 26;
+    poly([[lx - w0, Y(v0)], [lx + w0, Y(v0)], [lx + w1, Y(v1)], [lx - w1, Y(v1)]], colour);
+  };
+  stripe(0.52, 0.6, '#e63946');
+  stripe(0.38, 0.46, alt ? '#f6f1e7' : '#e63946');
+  rbox(lx - 15, Y(0.2), 30, 30, 4, '#263238');
+  disc(lx, Y(0.232), 9, '#ffd93b');
+  poly([[lx - 20, Y(0.2)], [lx, Y(0.155)], [lx + 20, Y(0.2)]], '#e63946');
+  poly([[lx - 8, Y(0.225)], [X(0.52), Y(0.13)], [X(0.55), Y(0.24)]], 'rgba(255,217,59,0.16)');
+
+  // big sailboat (difference 3: sail colour)
+  stroke([[X(0.42), Y(0.34)], [X(0.42), Y(0.7)]], '#5b4632', 6);
+  poly([[X(0.42), Y(0.36)], [X(0.42), Y(0.68)], [X(0.545), Y(0.68)]], alt ? '#2a9d8f' : '#f6f1e7');
+  poly([[X(0.405), Y(0.42)], [X(0.405), Y(0.68)], [X(0.315), Y(0.68)]], '#e4572e');
+  poly([[X(0.3), Y(0.7)], [X(0.56), Y(0.7)], [X(0.52), Y(0.775)], [X(0.345), Y(0.775)]], '#8a5a33');
+  box(X(0.3), Y(0.7), 153, 9, '#6f4525');
+  poly([[X(0.42), Y(0.34)], [X(0.465), Y(0.355)], [X(0.42), Y(0.375)]], '#e63946');
+
+  // little motor boat (difference 6: cabin window lights up)
+  poly([[X(0.52), Y(0.76)], [X(0.66), Y(0.76)], [X(0.63), Y(0.815)], [X(0.55), Y(0.815)]], '#457b9d');
+  rbox(X(0.535), Y(0.685), 56, 38, 6, '#f6f1e7');
+  box(X(0.545), Y(0.695), 17, 20, alt ? '#ffd93b' : '#33424f');
+  box(X(0.572), Y(0.695), 17, 20, '#33424f');
+  stroke([[X(0.625), Y(0.685)], [X(0.625), Y(0.63)]], '#263238', 4);
+  disc(X(0.625), Y(0.625), 5, '#e63946');
+
+  // buoy (difference 5: stripe gone)
+  oval(X(0.24), Y(0.815), 34, 8, 'rgba(255,255,255,0.25)');
+  poly([[X(0.24), Y(0.705)], [X(0.27), Y(0.8)], [X(0.21), Y(0.8)]], '#e63946');
+  if (!alt) poly([[X(0.226), Y(0.765)], [X(0.254), Y(0.765)], [X(0.262), Y(0.79)], [X(0.218), Y(0.79)]], '#ffffff');
+  disc(X(0.24), Y(0.7), 6, '#ffd93b');
+
+  // wave strokes (difference 7: an extra curl bottom-right)
+  const wave = (wx, wy, s) => {
     ctx.beginPath();
-    ctx.moveTo(X(u) - 15, Y(v) - 22);
-    ctx.quadraticCurveTo(X(u) - 16, Y(v) + 12, X(u), Y(v) + 14);
-    ctx.quadraticCurveTo(X(u) + 16, Y(v) + 12, X(u) + 15, Y(v) - 22);
-    ctx.lineTo(X(u) + 7, Y(v) - 12); ctx.lineTo(X(u), Y(v) - 24);
-    ctx.lineTo(X(u) - 7, Y(v) - 12);
-    ctx.closePath(); ctx.fill();
+    ctx.arc(wx, wy, 16 * s, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.strokeStyle = 'rgba(168,218,220,0.8)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  };
+  wave(X(0.1), Y(0.9), 1);
+  wave(X(0.42), Y(0.88), 0.85);
+  wave(X(0.68), Y(0.92), 1.1);
+  wave(X(0.86), Y(0.7), 0.8);
+  if (alt) {
+    wave(X(0.9), Y(0.82), 1.25);
+    ctx.beginPath();
+    ctx.arc(X(0.9), Y(0.82), 9, Math.PI * 0.2, Math.PI * 1.7);
+    ctx.strokeStyle = '#e0fbfc';
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
   }
-  // daisies on the right bed (same both sides)
-  for (let i = 0; i < 4; i++) {
-    const u = 0.66 + i * 0.08;
-    const v = 0.90 + (i % 2) * 0.04;
-    ctx.strokeStyle = '#3e7d3a'; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(X(u), Y(v) + 34); ctx.lineTo(X(u), Y(v)); ctx.stroke();
-    for (let a = 0; a < 6; a++) {
-      const t = (a / 6) * Math.PI * 2;
-      circle(X(u) + Math.cos(t) * 11, Y(v) - 6 + Math.sin(t) * 11, 7, '#ffffff');
-    }
-    circle(X(u), Y(v) - 6, 7, '#ffd93b');
-  }
-  // butterfly: over the path (left) / over the tulips (right)  [diff 4]
-  const bx = R ? X(0.30) : X(0.52);
-  const by = R ? Y(0.58) : Y(0.70);
-  ctx.fillStyle = '#e86aa0';
-  ctx.beginPath(); ctx.ellipse(bx - 20, by - 10, 22, 13, -0.6, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(bx + 20, by - 10, 22, 13, 0.6, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#f2a0c4';
-  ctx.beginPath(); ctx.ellipse(bx - 16, by + 12, 16, 10, 0.5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(bx + 16, by + 12, 16, 10, -0.5, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#4a2c4a';
-  ctx.beginPath(); ctx.ellipse(bx, by, 6, 20, 0, 0, Math.PI * 2); ctx.fill();
-  circle(bx, by - 22, 7, '#4a2c4a');
-  // watering can: upright (left) / tipped (right)  [diff 5]
-  ctx.save();
-  ctx.translate(X(0.82), Y(0.82));
-  if (R) ctx.rotate(-0.55);
-  ctx.fillStyle = '#2e8f86';
-  rr(-34, -30, 68, 56, 8); ctx.fill();
-  ctx.strokeStyle = '#2e8f86'; ctx.lineWidth = 10; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(30, -14); ctx.lineTo(72, -40); ctx.stroke();
-  circle(76, -42, 13, '#22706a');
-  ctx.lineWidth = 8;
-  ctx.beginPath(); ctx.arc(-6, -34, 26, Math.PI, 0); ctx.stroke();
-  ctx.restore();
-  if (R) {
-    ctx.fillStyle = 'rgba(80,170,230,.75)';
-    for (let i = 0; i < 7; i++) circle(X(0.82) + 58 + i * 9, Y(0.82) + 34 + (i % 3) * 7, 4, 'rgba(80,170,230,.75)');
-  }
-  // mushrooms
-  for (const u of [0.05, 0.95]) {
-    ctx.fillStyle = '#f3e5cf'; ctx.fillRect(X(u) - 7, Y(0.94), 14, 22);
-    ctx.fillStyle = '#c65b4e';
-    ctx.beginPath(); ctx.ellipse(X(u), Y(0.94), 24, 15, 0, Math.PI, 0); ctx.fill();
-    circle(X(u) - 9, Y(0.94) - 8, 4, '#ffffff');
-    circle(X(u) + 8, Y(0.94) - 11, 3.5, '#ffffff');
+  // gulls
+  for (const [gx, gy] of [[0.34, 0.16], [0.45, 0.11]]) {
+    ctx.beginPath();
+    ctx.arc(X(gx) - 10, Y(gy), 10, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.arc(X(gx) + 10, Y(gy), 10, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.strokeStyle = '#e0fbfc';
+    ctx.lineWidth = 3;
+    ctx.stroke();
   }
 }
 
-// ---------- scene 3: harbor ----------
-function paintHarbor(ox, oy, side) {
-  const R = side === 'R';
-  const X = (u) => ox + u * PANEL.w;
-  const Y = (v) => oy + v * PANEL.h;
-  // dusk sky and sea
-  const sky = ctx.createLinearGradient(ox, oy, ox, Y(0.58));
-  sky.addColorStop(0, '#2c3e63'); sky.addColorStop(0.7, '#7a5a8c');
-  sky.addColorStop(1, '#e8906a');
-  ctx.fillStyle = sky; ctx.fillRect(ox, oy, PANEL.w, PANEL.h * 0.58);
-  const sea = ctx.createLinearGradient(ox, Y(0.58), ox, oy + PANEL.h);
-  sea.addColorStop(0, '#e8906a'); sea.addColorStop(0.25, '#3a6ea5');
-  sea.addColorStop(1, '#24486e');
-  ctx.fillStyle = sea; ctx.fillRect(ox, Y(0.58), PANEL.w, PANEL.h * 0.42);
-  // stars
-  ctx.fillStyle = '#ffffff';
-  for (let i = 0; i < 26; i++) {
-    const sx = ox + ((i * 173) % PANEL.w);
-    const sy = oy + ((i * 67) % 170);
-    ctx.globalAlpha = 0.35 + ((i * 29) % 60) / 100;
-    circle(sx, sy, 2, '#ffffff');
+function paintSnow(f, alt) {
+  const X = (u) => f.x + u * f.w;
+  const Y = (v) => f.y + v * f.h;
+  const sky = ctx.createLinearGradient(0, f.y, 0, Y(0.6));
+  sky.addColorStop(0, '#274060');
+  sky.addColorStop(1, '#7fa8c9');
+  ctx.fillStyle = sky;
+  ctx.fillRect(f.x, f.y, f.w, f.h * 0.62);
+  box(f.x, Y(0.62), f.w, f.h * 0.38, '#eef6fb');
+  oval(X(0.2), Y(0.66), 280, 60, '#e2eff8');
+  oval(X(0.85), Y(0.68), 300, 64, '#e8f2f9');
+  for (const [u, v] of scatter(7, 46)) {
+    disc(X(u), Y(v * 0.92), 2.4, 'rgba(255,255,255,0.9)');
   }
-  ctx.globalAlpha = 1;
-  // moon: full (left) / crescent (right)  [diff 0]
-  circle(X(0.82), Y(0.15), 34, '#f6ead0');
-  if (R) circle(X(0.82) + 18, Y(0.15) - 10, 30, '#35497a');
-  else { circle(X(0.82) - 12, Y(0.15) - 8, 7, '#e3d3ae'); circle(X(0.82) + 10, Y(0.15) + 12, 5, '#e3d3ae'); }
-  // distant hills
-  ctx.fillStyle = '#3d4a6b';
-  ctx.beginPath();
-  ctx.moveTo(ox, Y(0.58));
-  ctx.quadraticCurveTo(X(0.25), Y(0.42), X(0.52), Y(0.58));
-  ctx.quadraticCurveTo(X(0.78), Y(0.46), ox + PANEL.w, Y(0.58));
-  ctx.closePath(); ctx.fill();
-  // lighthouse: lit beam (left) / dark (right)  [diff 1]
-  ctx.fillStyle = '#5a4a3a';
-  ctx.beginPath();
-  ctx.moveTo(X(0.16) - 52, Y(0.62)); ctx.lineTo(X(0.16) - 30, Y(0.52));
-  ctx.lineTo(X(0.16) + 34, Y(0.52)); ctx.lineTo(X(0.16) + 54, Y(0.62));
-  ctx.closePath(); ctx.fill();
-  for (let i = 0; i < 4; i++) {
-    ctx.fillStyle = i % 2 ? '#f3ead8' : '#c65b4e';
-    const wTop = 26 - i * 2, wBot = 30 - i * 2;
-    const yTop = Y(0.52) - (i + 1) * 34, yBot = Y(0.52) - i * 34;
-    ctx.beginPath();
-    ctx.moveTo(X(0.16) - wBot, yBot); ctx.lineTo(X(0.16) - wTop, yTop);
-    ctx.lineTo(X(0.16) + wTop, yTop); ctx.lineTo(X(0.16) + wBot, yBot);
-    ctx.closePath(); ctx.fill();
-  }
-  ctx.fillStyle = '#333333';
-  ctx.fillRect(X(0.16) - 20, Y(0.52) - 158, 40, 24);
-  ctx.beginPath();
-  ctx.moveTo(X(0.16) - 26, Y(0.52) - 158); ctx.lineTo(X(0.16), Y(0.52) - 186);
-  ctx.lineTo(X(0.16) + 26, Y(0.52) - 158); ctx.closePath(); ctx.fill();
-  if (!R) {
-    const beam = ctx.createLinearGradient(X(0.16), 0, X(0.16) + 300, 0);
-    beam.addColorStop(0, 'rgba(255,233,168,.75)');
-    beam.addColorStop(1, 'rgba(255,233,168,0)');
-    ctx.fillStyle = beam;
-    ctx.beginPath();
-    ctx.moveTo(X(0.16) + 14, Y(0.52) - 146);
-    ctx.lineTo(X(0.16) + 310, Y(0.52) - 196);
-    ctx.lineTo(X(0.16) + 310, Y(0.52) - 92);
-    ctx.closePath(); ctx.fill();
-    circle(X(0.16), Y(0.52) - 146, 10, '#ffe9a8');
+  disc(X(0.9), Y(0.12), 26, '#f7ead1');
+
+  // cottage left (difference 2: chimney smoke)
+  box(X(0.07), Y(0.42), 150, 104, '#a9714b');
+  poly([[X(0.05), Y(0.42)], [X(0.197), Y(0.3)], [X(0.345), Y(0.42)]], '#6d4c41');
+  poly([[X(0.05), Y(0.42)], [X(0.197), Y(0.3)], [X(0.345), Y(0.42)], [X(0.32), Y(0.42)], [X(0.197), Y(0.325)], [X(0.075), Y(0.42)]], '#ffffff');
+  box(X(0.155), Y(0.27), 26, 46, '#8d6e63');
+  if (!alt) {
+    disc(X(0.18), Y(0.24), 13, 'rgba(255,255,255,0.9)');
+    disc(X(0.2), Y(0.19), 17, 'rgba(255,255,255,0.75)');
+    disc(X(0.235), Y(0.135), 21, 'rgba(255,255,255,0.55)');
   } else {
-    circle(X(0.16), Y(0.52) - 146, 9, '#6e7a84');
+    disc(X(0.145), Y(0.3), 10, 'rgba(255,255,255,0.85)');
+    disc(X(0.115), Y(0.26), 13, 'rgba(255,255,255,0.6)');
   }
-  // sailboat: white sail (left) / red sail (right)  [diff 2]
-  ctx.strokeStyle = '#5a3a22'; ctx.lineWidth = 6; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(X(0.42), Y(0.66)); ctx.lineTo(X(0.42), Y(0.34)); ctx.stroke();
-  ctx.fillStyle = R ? '#d93b3b' : '#fdf6e3';
-  ctx.beginPath();
-  ctx.moveTo(X(0.42) + 6, Y(0.36)); ctx.lineTo(X(0.42) + 6, Y(0.63));
-  ctx.lineTo(X(0.42) + 74, Y(0.63)); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = R ? '#f2a0a0' : '#f3dfc2';
-  ctx.beginPath();
-  ctx.moveTo(X(0.42) - 6, Y(0.42)); ctx.lineTo(X(0.42) - 6, Y(0.63));
-  ctx.lineTo(X(0.42) - 52, Y(0.63)); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#8a5a33';
-  ctx.beginPath();
-  ctx.moveTo(X(0.42) - 66, Y(0.66)); ctx.lineTo(X(0.42) + 82, Y(0.66));
-  ctx.lineTo(X(0.42) + 56, Y(0.73)); ctx.lineTo(X(0.42) - 42, Y(0.73));
-  ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#c65b4e'; ctx.fillRect(X(0.42) - 66, Y(0.66), 148, 8);
-  // gulls: three (left) / two (right)  [diff 3]
-  const gull = (u, v, s) => {
-    ctx.strokeStyle = '#fdf6e3'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(X(u) - 22 * s, Y(v));
-    ctx.quadraticCurveTo(X(u) - 8 * s, Y(v) - 13 * s, X(u), Y(v));
-    ctx.quadraticCurveTo(X(u) + 8 * s, Y(v) - 13 * s, X(u) + 22 * s, Y(v));
-    ctx.stroke();
+  box(X(0.1), Y(0.47), 36, 36, '#ffd93b');
+  stroke([[X(0.13), Y(0.47)], [X(0.13), Y(0.545)]], '#6d4c41', 4);
+  rbox(X(0.22), Y(0.48), 40, 76, 14, '#5d4037');
+  ring(X(0.254), Y(0.53), 12, '#2e7d4f', 6);
+  disc(X(0.254), Y(0.518), 3.4, '#e63946');
+
+  // shop right (difference 3: awning stripe flips)
+  box(X(0.68), Y(0.4), 168, 118, '#f3e5d8');
+  poly([[X(0.66), Y(0.4)], [X(0.823), Y(0.29)], [X(0.985), Y(0.4)]], '#455a64');
+  for (let i = 0; i < 6; i++) {
+    const ax = X(0.685) + i * 27;
+    const flipped = alt && i === 2;
+    box(ax, Y(0.425), 27, 26, (i % 2 === 0) !== flipped ? '#e63946' : '#ffffff');
+    oval(ax + 13.5, Y(0.48), 13.5, 8, (i % 2 === 0) !== flipped ? '#e63946' : '#ffffff');
+  }
+  box(X(0.71), Y(0.52), 62, 52, '#ffd93b');
+  stroke([[X(0.762), Y(0.52)], [X(0.762), Y(0.63)]], '#8d6e63', 4);
+  rbox(X(0.865), Y(0.5), 42, 82, 6, '#37474f');
+  disc(X(0.9), Y(0.585), 4, '#ffd93b');
+
+  // big pine in the middle (difference 1: star colour)
+  box(X(0.487), Y(0.6), 16, 52, '#6d4c41');
+  poly([[X(0.5), Y(0.16)], [X(0.425), Y(0.36)], [X(0.575), Y(0.36)]], '#2e7d4f');
+  poly([[X(0.5), Y(0.3)], [X(0.405), Y(0.52)], [X(0.595), Y(0.52)]], '#35945c');
+  poly([[X(0.5), Y(0.44)], [X(0.385), Y(0.66)], [X(0.615), Y(0.66)]], '#2e7d4f');
+  for (const [u, v, c] of [[0.47, 0.34, '#e63946'], [0.53, 0.42, '#ffd93b'], [0.45, 0.52, '#4cc9f0'], [0.55, 0.58, '#e63946'], [0.49, 0.62, '#ffd93b']]) {
+    disc(X(u), Y(v), 6, c);
+  }
+  star(X(0.5), Y(0.13), 17, alt ? '#ff5d8f' : '#ffd93b');
+
+  // snowman (difference 4: a button goes missing)
+  disc(X(0.34), Y(0.76), 46, '#ffffff');
+  disc(X(0.34), Y(0.645), 33, '#ffffff');
+  disc(X(0.34), Y(0.555), 24, '#ffffff');
+  poly([[X(0.34), Y(0.555)], [X(0.385), Y(0.565)], [X(0.34), Y(0.575)]], '#f4842c');
+  disc(X(0.328), Y(0.545), 3.2, '#263238');
+  disc(X(0.352), Y(0.545), 3.2, '#263238');
+  box(X(0.312), Y(0.5), 34, 9, '#263238');
+  box(X(0.32), Y(0.462), 19, 40, '#263238');
+  box(X(0.32), Y(0.49), 19, 9, '#e63946');
+  stroke([[X(0.312), Y(0.64)], [X(0.245), Y(0.58)]], '#6d4c41', 5);
+  stroke([[X(0.368), Y(0.64)], [X(0.435), Y(0.57)]], '#6d4c41', 5);
+  disc(X(0.34), Y(0.62), 4.6, '#263238');
+  if (!alt) disc(X(0.34), Y(0.655), 4.6, '#263238');
+  disc(X(0.34), Y(0.69), 4.6, '#263238');
+
+  // lantern post (difference 5: lamp out)
+  box(X(0.617), Y(0.58), 7, 130, '#37474f');
+  stroke([[X(0.62), Y(0.58)], [X(0.62), Y(0.545)]], '#37474f', 6);
+  if (!alt) disc(X(0.62), Y(0.58), 30, 'rgba(255,217,59,0.3)');
+  rbox(X(0.6), Y(0.545), 24, 34, 5, '#263238');
+  box(X(0.606), Y(0.553), 13, 18, alt ? '#546e7a' : '#ffd93b');
+
+  // sled (difference 6: colour)
+  const sledC = alt ? '#e63946' : '#2a9d8f';
+  stroke([[X(0.8), Y(0.79)], [X(0.93), Y(0.79)], [X(0.945), Y(0.765)]], '#8d6e63', 5);
+  for (let i = 0; i < 4; i++) box(X(0.805) + i * 19, Y(0.715), 14, 34, sledC);
+  box(X(0.8), Y(0.71), 78, 9, sledC);
+  stroke([[X(0.93), Y(0.72)], [X(0.97), Y(0.68)]], '#8d6e63', 3.5);
+
+  // footprints (difference 7: one pair missing)
+  const prints = (u, v) => {
+    oval(X(u), Y(v), 7, 11, '#c9dcea', 0.3);
+    oval(X(u + 0.028), Y(v + 0.022), 7, 11, '#c9dcea', 0.3);
   };
-  gull(0.56, 0.20, 0.9);
-  if (!R) gull(0.70, 0.42, 1.15);
-  gull(0.64, 0.30, 0.7);
-  // small fishing boat (same both sides)
-  ctx.fillStyle = '#2e7f86';
-  ctx.beginPath();
-  ctx.moveTo(X(0.78) - 52, Y(0.66)); ctx.lineTo(X(0.78) + 58, Y(0.66));
-  ctx.lineTo(X(0.78) + 38, Y(0.72)); ctx.lineTo(X(0.78) - 34, Y(0.72));
-  ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#f3ead8'; ctx.fillRect(X(0.78) - 16, Y(0.66) - 30, 34, 30);
-  ctx.fillStyle = '#333333'; ctx.fillRect(X(0.78) - 8, Y(0.66) - 22, 12, 12);
-  // waves
-  ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-  for (let i = 0; i < 12; i++) {
-    const wx = ox + 30 + ((i * 149) % 500);
-    const wy = Y(0.68) + ((i * 41) % 130);
-    ctx.beginPath();
-    ctx.moveTo(wx - 20, wy);
-    ctx.quadraticCurveTo(wx - 7, wy - 7, wx, wy);
-    ctx.quadraticCurveTo(wx + 7, wy + 7, wx + 20, wy);
-    ctx.stroke();
-  }
-  // buoy: white stripe (left) / no stripe (right)  [diff 4]
-  ctx.fillStyle = '#d93b3b';
-  ctx.beginPath();
-  ctx.moveTo(X(0.26) - 26, Y(0.84)); ctx.lineTo(X(0.26), Y(0.70));
-  ctx.lineTo(X(0.26) + 26, Y(0.84)); ctx.closePath(); ctx.fill();
-  if (!R) {
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(X(0.26) - 15, Y(0.785)); ctx.lineTo(X(0.26) + 15, Y(0.785));
-    ctx.lineTo(X(0.26) + 20, Y(0.815)); ctx.lineTo(X(0.26) - 20, Y(0.815));
-    ctx.closePath(); ctx.fill();
-  }
-  circle(X(0.26), Y(0.70), 7, '#ffd93b');
-  ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.ellipse(X(0.26), Y(0.86), 44, 9, 0, 0, Math.PI * 2); ctx.stroke();
-  // dock with crates: three (left) / two (right)  [diff 5]
-  ctx.fillStyle = '#6b4a2e'; ctx.fillRect(X(0.44), Y(0.88), PANEL.w * 0.56, 14);
-  for (let i = 0; i < 5; i++) ctx.fillRect(X(0.47 + i * 0.12), Y(0.88), 10, 44);
-  const crate = (u, v) => {
-    ctx.fillStyle = '#b07a4a'; ctx.fillRect(X(u) - 27, Y(v) - 27, 54, 54);
-    ctx.strokeStyle = '#7a4a26'; ctx.lineWidth = 4;
-    ctx.strokeRect(X(u) - 27, Y(v) - 27, 54, 54);
-    ctx.beginPath();
-    ctx.moveTo(X(u) - 27, Y(v) - 27); ctx.lineTo(X(u) + 27, Y(v) + 27);
-    ctx.moveTo(X(u) + 27, Y(v) - 27); ctx.lineTo(X(u) - 27, Y(v) + 27);
-    ctx.stroke();
-  };
-  crate(0.52, 0.82);
-  if (!R) crate(0.58, 0.82);
-  crate(0.55, 0.705);
-  // flag on the dock: points right (left) / points left (right)  [diff 6]
-  ctx.strokeStyle = '#f3ead8'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(X(0.88), Y(0.88)); ctx.lineTo(X(0.88), Y(0.62)); ctx.stroke();
-  ctx.fillStyle = '#e9a13b';
-  ctx.beginPath();
-  if (R) {
-    ctx.moveTo(X(0.88), Y(0.62)); ctx.lineTo(X(0.88) - 52, Y(0.66));
-    ctx.lineTo(X(0.88), Y(0.71));
-  } else {
-    ctx.moveTo(X(0.88), Y(0.62)); ctx.lineTo(X(0.88) + 52, Y(0.66));
-    ctx.lineTo(X(0.88), Y(0.71));
-  }
-  ctx.closePath(); ctx.fill();
-  circle(X(0.88), Y(0.615), 6, '#ffd93b');
+  prints(0.2, 0.88);
+  prints(0.27, 0.93);
+  if (!alt) prints(0.12, 0.82);
 }
 
-// ---------- frame, HUD and screens ----------
+// ---- game state -----------------------------------------------------------
+const PAINTERS = { meadow: paintMeadow, harbor: paintHarbor, snow: paintSnow };
+const state = {
+  mode: 'title', // title | play | clear | win
+  scene: 0,
+  found: new Set(),
+  mistakes: 0,
+  hints: 0,
+  elapsed: 0, // seconds in the current scene
+  totalTime: 0,
+  totalMistakes: 0,
+  toast: '',
+  toastUntil: 0,
+  missFlash: null, // {frame, x, y, until}
+  hintMark: null, // {diff, until}
+  cursor: { x: FRAMES[0].x + FRAMES[0].w / 2, y: FRAMES[0].y + FRAMES[0].h / 2, shown: false },
+  startedAt: performance.now(),
+  frozen: false, // screenshot presets freeze the clock
+};
+
+function scene() { return SCENES[state.scene]; }
+function remaining() { return scene().diffs.length - state.found.size; }
 function fmtTime(s) {
   const m = Math.floor(s / 60);
   const sec = Math.floor(s % 60);
   return `${m}:${String(sec).padStart(2, '0')}`;
 }
-
-function drawPanel(ox, side) {
-  const level = LEVELS[state.level];
-  ctx.save();
-  rr(ox, PANEL.y, PANEL.w, PANEL.h, 14);
-  ctx.clip();
-  level.paint(ox, PANEL.y, side);
-  ctx.restore();
-  rr(ox, PANEL.y, PANEL.w, PANEL.h, 14);
-  ctx.strokeStyle = '#0f1826'; ctx.lineWidth = 5; ctx.stroke();
-  // rings on found differences, mirrored on both pictures
-  for (const i of state.found) {
-    const d = level.diffs[i];
-    const cx = ox + d.x * PANEL.w;
-    const cy = PANEL.y + d.y * PANEL.h;
-    ctx.strokeStyle = '#ffcf3f'; ctx.lineWidth = 7;
-    ctx.beginPath(); ctx.arc(cx, cy, d.r * 0.82, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(cx, cy, d.r * 0.82 + 6, 0, Math.PI * 2); ctx.stroke();
-  }
-  // pulsing hint ring
-  if (state.hintAt >= 0 && performance.now() < state.hintUntil) {
-    const d = level.diffs[state.hintAt];
-    const cx = ox + d.x * PANEL.w;
-    const cy = PANEL.y + d.y * PANEL.h;
-    const pulse = 1 + Math.sin(performance.now() / 110) * 0.14;
-    ctx.strokeStyle = '#4dd0e1'; ctx.lineWidth = 6;
-    ctx.setLineDash([12, 9]);
-    ctx.beginPath(); ctx.arc(cx, cy, d.r * pulse, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  // keyboard crosshair
-  if (state.screen === 'hunt' && state.cursor.side === side) {
-    const cx = ox + state.cursor.x * PANEL.w;
-    const cy = PANEL.y + state.cursor.y * PANEL.h;
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(cx, cy, 17, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(cx - 26, cy); ctx.lineTo(cx - 9, cy);
-    ctx.moveTo(cx + 9, cy); ctx.lineTo(cx + 26, cy);
-    ctx.moveTo(cx, cy - 26); ctx.lineTo(cx, cy - 9);
-    ctx.moveTo(cx, cy + 9); ctx.lineTo(cx, cy + 26);
-    ctx.stroke();
-    circle(cx, cy, 3, '#ffffff');
-  }
+function say(message, seconds = 2.6) {
+  state.toast = message;
+  state.toastUntil = performance.now() + seconds * 1000;
 }
 
-function draw() {
-  const now = performance.now();
-  if (state.screen === 'hunt') state.elapsed = (now - state.startedAt) / 1000;
-  // backdrop
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#2b3d55'); bg.addColorStop(1, '#1d2733');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-  const shake = now < state.shakeUntil ? Math.sin(now / 18) * 5 : 0;
-  ctx.save();
-  ctx.translate(shake, 0);
-  // header
-  text('TWIN PICTURES', W / 2, 44, 44, '#fdf6e3');
-  text(LEVELS[state.level].name, W / 2, 86, 24, '#bcd3e8', 'center', 'normal');
-  // HUD pills: remaining counter is the star of the show
-  const pill = (x, label, value, accent) => {
-    rr(x, 104, 210, 36, 18);
-    ctx.fillStyle = accent ? '#c0392b' : '#16222f'; ctx.fill();
-    text(`${label}  ${value}`, x + 105, 123, 21, '#ffffff');
-  };
-  pill(40, 'REMAINING', `${remaining()} of 7`, true);
-  pill(270, 'FOUND', `${state.found.size}`, false);
-  pill(790, 'MISTAKES', `${state.mistakes}`, false);
-  pill(1030, 'TIME', fmtTime(state.elapsed), false);
-  text(`Hints: ${'●'.repeat(state.hints)}${'○'.repeat(3 - state.hints)}  (H)`,
-       W / 2, 123, 20, '#bcd3e8', 'center', 'normal');
-  drawPanel(PANEL.lx, 'L');
-  drawPanel(PANEL.rx, 'R');
-  text('ORIGINAL', PANEL.lx + PANEL.w / 2, PANEL.y + PANEL.h + 26, 19, '#8fa9c4');
-  text('ALTERED', PANEL.rx + PANEL.w / 2, PANEL.y + PANEL.h + 26, 19, '#8fa9c4');
-  // footer message / controls
-  if (now < state.messageUntil && state.message) {
-    text(state.message, W / 2, 686, 24, '#ffcf3f');
-  } else {
-    text('Click a difference in either picture · Arrows + Enter · H hint · R restart scene · 1-3 scene',
-         W / 2, 686, 19, '#8fa9c4', 'center', 'normal');
-  }
-  ctx.restore();
+function startScene(index) {
+  state.scene = index;
+  state.found = new Set();
+  state.mistakes = 0;
+  state.hints = 0;
+  state.elapsed = 0;
+  state.hintMark = null;
+  state.missFlash = null;
+  state.mode = 'play';
+  state.startedAt = performance.now();
+  say(`${scene().name} — find all ${scene().diffs.length} differences!`, 3);
+}
+function startGame() {
+  state.totalTime = 0;
+  state.totalMistakes = 0;
+  startScene(0);
+}
 
-  if (state.screen === 'title') {
-    ctx.fillStyle = 'rgba(13,22,34,.78)'; ctx.fillRect(0, 0, W, H);
-    text('TWIN PICTURES', W / 2, 190, 84, '#fdf6e3');
-    text('a spot-the-difference game', W / 2, 252, 30, '#ffcf3f', 'center', 'italic');
-    text('Two pictures look the same. They are not — seven things changed.',
-         W / 2, 330, 26, '#e8f1fa', 'center', 'normal');
-    text('Click each difference in either picture to ring it on both.',
-         W / 2, 372, 26, '#e8f1fa', 'center', 'normal');
-    text('Three scenes: a cozy kitchen, a garden gate, a harbor at dusk.',
-         W / 2, 414, 26, '#e8f1fa', 'center', 'normal');
-    rr(W / 2 - 190, 470, 380, 72, 36);
-    ctx.fillStyle = '#c0392b'; ctx.fill();
-    text('▶  START THE HUNT', W / 2, 507, 30, '#ffffff');
-    text('Mouse or arrow keys + Enter · H for a hint', W / 2, 585, 21, '#8fa9c4', 'center', 'normal');
+function frameAt(px, py) {
+  for (let i = 0; i < FRAMES.length; i++) {
+    const f = FRAMES[i];
+    if (px >= f.x && px <= f.x + f.w && py >= f.y && py <= f.y + f.h) return i;
   }
-  if (state.screen === 'clear' || state.screen === 'done') {
-    ctx.fillStyle = 'rgba(13,22,34,.72)'; ctx.fillRect(0, 0, W, H);
-    if (state.screen === 'clear') {
-      text('SCENE CLEAR!', W / 2, 250, 64, '#ffcf3f');
-      text(`All 7 differences found in ${fmtTime(state.elapsed)} with ${state.mistakes} mistake${state.mistakes === 1 ? '' : 's'}.`,
-           W / 2, 330, 27, '#e8f1fa', 'center', 'normal');
-      rr(W / 2 - 200, 400, 400, 70, 35);
-      ctx.fillStyle = '#c0392b'; ctx.fill();
-      text(`▶  NEXT: ${LEVELS[state.level + 1].name.split('·')[1].trim().toUpperCase()}`,
-           W / 2, 436, 26, '#ffffff');
+  return -1;
+}
+
+// A guess in either copy counts: convert to frame fractions and test the
+// still-hidden differences.
+function guess(px, py) {
+  if (state.mode !== 'play') return;
+  const fi = frameAt(px, py);
+  if (fi < 0) return;
+  const f = FRAMES[fi];
+  const u = (px - f.x) / f.w;
+  const v = (py - f.y) / f.h;
+  let best = -1;
+  let bestDist = Infinity;
+  scene().diffs.forEach((d, i) => {
+    if (state.found.has(i)) return;
+    const dist = Math.hypot((u - d.x) * f.w, (v - d.y) * f.h);
+    if (dist < d.r * f.w && dist < bestDist) { best = i; bestDist = dist; }
+  });
+  if (best >= 0) {
+    state.found.add(best);
+    if (state.hintMark && state.hintMark.diff === best) state.hintMark = null;
+    if (remaining() === 0) {
+      state.totalTime += state.elapsed;
+      state.totalMistakes += state.mistakes;
+      state.mode = state.scene === SCENES.length - 1 ? 'win' : 'clear';
     } else {
-      text('MASTER SPOTTER!', W / 2, 230, 68, '#ffcf3f');
-      text('Every difference in all three scenes — found.',
-           W / 2, 305, 28, '#e8f1fa', 'center', 'normal');
-      text(`Total time ${fmtTime(state.totalTime)} · ${state.totalMistakes} mistakes`,
-           W / 2, 355, 28, '#e8f1fa', 'center', 'normal');
-      const stars = state.totalMistakes <= 3 ? '★★★' : state.totalMistakes <= 9 ? '★★☆' : '★☆☆';
-      text(stars, W / 2, 420, 54, '#ffcf3f');
-      rr(W / 2 - 180, 475, 360, 70, 35);
-      ctx.fillStyle = '#c0392b'; ctx.fill();
-      text('↻  PLAY AGAIN', W / 2, 511, 28, '#ffffff');
+      say(`Found it — ${scene().diffs[best].label}. ${remaining()} to go!`);
     }
+  } else {
+    state.mistakes++;
+    state.missFlash = { frame: fi, x: px, y: py, until: performance.now() + 650 };
+    say('No difference there — keep looking.', 1.6);
   }
-  requestAnimationFrame(draw);
 }
 
-// ---------- input ----------
-function panelPoint(ev) {
-  const rect = cv.getBoundingClientRect();
-  const x = ((ev.clientX - rect.left) / rect.width) * W;
-  const y = ((ev.clientY - rect.top) / rect.height) * H;
-  for (const [ox, side] of [[PANEL.lx, 'L'], [PANEL.rx, 'R']]) {
-    if (x >= ox && x <= ox + PANEL.w && y >= PANEL.y && y <= PANEL.y + PANEL.h) {
-      return { nx: (x - ox) / PANEL.w, ny: (y - PANEL.y) / PANEL.h, side };
-    }
-  }
-  return null;
+function useHint() {
+  if (state.mode !== 'play' || remaining() === 0) return;
+  const hidden = scene().diffs.map((_, i) => i).filter((i) => !state.found.has(i));
+  const pick = hidden[Math.floor(Math.random() * hidden.length)];
+  state.hints++;
+  state.elapsed += 10; // a hint costs ten seconds
+  state.startedAt -= 10000;
+  state.hintMark = { diff: pick, until: performance.now() + 2400 };
+  say('Hint: watch the pulsing ring (+10s).', 2.2);
 }
 
-cv.addEventListener('pointermove', (ev) => {
-  const p = panelPoint(ev);
-  if (p) state.cursor = { x: p.nx, y: p.ny, side: p.side };
+// Clickable HUD buttons, rebuilt every frame so hit-testing stays honest.
+let buttons = [];
+function button(x, y, w, h, label, action, accent = false) {
+  buttons.push({ x, y, w, h, action });
+  rbox(x, y, w, h, 12, accent ? '#f4a261' : '#2b4258');
+  ctx.strokeStyle = accent ? '#ffd9ae' : '#47617c';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 12);
+  ctx.stroke();
+  text(label, x + w / 2, y + h / 2 + 1, 21, accent ? '#3a2410' : '#eaf3fb');
+}
+
+// ---- rendering ------------------------------------------------------------
+function drawFrame(fi, alt) {
+  const f = FRAMES[fi];
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(f.x, f.y, f.w, f.h, 14);
+  ctx.clip();
+  PAINTERS[scene().id](f, alt);
+  ctx.restore();
+  ctx.beginPath();
+  ctx.roundRect(f.x, f.y, f.w, f.h, 14);
+  ctx.strokeStyle = '#0e1824';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  text(alt ? 'CHANGED COPY' : 'ORIGINAL', f.x + 14, f.y + 22, 16, 'rgba(255,255,255,0.92)', 'left');
+}
+
+function drawMarks(now) {
+  for (const i of state.found) {
+    const d = scene().diffs[i];
+    for (const f of FRAMES) {
+      const x = f.x + d.x * f.w;
+      const y = f.y + d.y * f.h;
+      ring(x, y, d.r * f.w * 0.82, '#ffffff', 7);
+      ring(x, y, d.r * f.w * 0.82, '#2ecc71', 4);
+      disc(x + d.r * f.w * 0.58, y - d.r * f.w * 0.58, 11, '#2ecc71');
+      text('✓', x + d.r * f.w * 0.58, y - d.r * f.w * 0.58 + 1, 15, '#ffffff');
+    }
+  }
+  if (state.hintMark && now < state.hintMark.until) {
+    const d = scene().diffs[state.hintMark.diff];
+    const pulse = 1 + 0.16 * Math.sin(now / 130);
+    for (const f of FRAMES) {
+      ring(f.x + d.x * f.w, f.y + d.y * f.h, d.r * f.w * pulse, '#ffd93b', 5);
+    }
+  }
+  if (state.missFlash && now < state.missFlash.until) {
+    const { x, y } = state.missFlash;
+    stroke([[x - 13, y - 13], [x + 13, y + 13]], '#e63946', 6);
+    stroke([[x + 13, y - 13], [x - 13, y + 13]], '#e63946', 6);
+  }
+  if (state.cursor.shown && state.mode === 'play') {
+    const { x, y } = state.cursor;
+    ring(x, y, 17, '#ffffff', 5);
+    ring(x, y, 17, '#14202e', 2.5);
+    disc(x, y, 3.5, '#e63946');
+    stroke([[x - 26, y], [x - 20, y]], '#ffffff', 4);
+    stroke([[x + 20, y], [x + 26, y]], '#ffffff', 4);
+    stroke([[x, y - 26], [x, y - 20]], '#ffffff', 4);
+    stroke([[x, y + 20], [x, y + 26]], '#ffffff', 4);
+  }
+}
+
+function drawHud(now) {
+  text('DOUBLE TAKE', 36, 44, 34, '#f6f1e7', 'left', '800');
+  text(`${scene().name}  ·  scene ${state.scene + 1} of ${SCENES.length}`,
+    36, 82, 20, '#a9c4da', 'left', '600');
+
+  // Big remaining counter in the middle — the number that matters.
+  rbox(500, 18, 280, 96, 16, '#f4a261');
+  text(String(remaining()), 640, 56, 52, '#3a2410', 'center', '800');
+  text(remaining() === 1 ? 'difference left' : 'differences left', 640, 96, 19, '#5b3a1a', 'center', '700');
+
+  text(`Found ${state.found.size}/${scene().diffs.length}`, 1244, 36, 22, '#eaf3fb', 'right');
+  text(`Mistakes ${state.mistakes}   ·   Hints ${state.hints}`, 1244, 66, 20, '#a9c4da', 'right', '600');
+  text(`Time ${fmtTime(state.elapsed)}`, 1244, 94, 20, '#a9c4da', 'right', '600');
+
+  // progress pips
+  scene().diffs.forEach((_, i) => {
+    disc(48 + i * 27, 132, 9, state.found.has(i) ? '#2ecc71' : '#47617c');
+  });
+
+  if (now < state.toastUntil && state.toast) {
+    text(state.toast, 640, 132, 21, '#ffe8a3', 'center', '700');
+  }
+
+  button(36, 640, 150, 52, '💡 Hint (H)', useHint);
+  button(202, 640, 170, 52, '↺ Restart (R)', () => startScene(state.scene));
+  SCENES.forEach((s, i) => {
+    button(846 + i * 134, 640, 124, 52, `${i + 1} ${s.name.split(' ')[0]}`,
+      () => startScene(i), i === state.scene);
+  });
+  text('Click a difference in either picture',
+    606, 666, 18, '#7e9ab3', 'center', '600');
+}
+
+function drawPlay(now) {
+  drawFrame(0, false);
+  drawFrame(1, true);
+  drawMarks(now);
+  drawHud(now);
+}
+
+function overlayPanel(w, h) {
+  ctx.fillStyle = 'rgba(10,18,28,0.72)';
+  ctx.fillRect(0, 0, W, H);
+  rbox((W - w) / 2, (H - h) / 2, w, h, 24, '#1e3247');
+  ctx.strokeStyle = '#47617c';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect((W - w) / 2, (H - h) / 2, w, h, 24);
+  ctx.stroke();
+}
+
+function drawTitle(now) {
+  // Show the first scene behind the panel so the idea reads instantly.
+  drawFrame(0, false);
+  drawFrame(1, true);
+  overlayPanel(760, 470);
+  text('DOUBLE TAKE', 640, 215, 72, '#f6f1e7', 'center', '800');
+  text('spot the difference', 640, 268, 30, '#f4a261', 'center', '700');
+  text('Two pictures, seven sneaky changes in each scene.', 640, 330, 23, '#d7e6f2', 'center', '600');
+  text('Click a difference in either copy — or steer the crosshair', 640, 366, 21, '#a9c4da', 'center', '600');
+  text('with the arrow keys and press Enter. Hints cost 10 seconds.', 640, 396, 21, '#a9c4da', 'center', '600');
+  text('Meadow Picnic  ·  Harbour at Dusk  ·  Snowy Village', 640, 442, 20, '#7e9ab3', 'center', '700');
+  button(490, 478, 300, 64, '▶  Start hunting', startGame, true);
+  text('or press Enter', 640, 566, 18, '#7e9ab3', 'center', '600');
+  void now;
+}
+
+function drawClear() {
+  drawPlay(performance.now());
+  overlayPanel(640, 360);
+  text('Scene clear! 🎉', 640, 262, 52, '#f6f1e7', 'center', '800');
+  text(`${scene().name} — all ${scene().diffs.length} differences found`, 640, 322, 24, '#d7e6f2', 'center', '600');
+  text(`Time ${fmtTime(state.elapsed)}  ·  Mistakes ${state.mistakes}  ·  Hints ${state.hints}`,
+    640, 362, 22, '#a9c4da', 'center', '600');
+  button(470, 402, 340, 62, `Next: ${SCENES[state.scene + 1].name} ▶`,
+    () => startScene(state.scene + 1), true);
+  text('or press Enter', 640, 496, 18, '#7e9ab3', 'center', '600');
+}
+
+function drawWin() {
+  drawPlay(performance.now());
+  overlayPanel(680, 400);
+  text('Eagle eyes! 🏆', 640, 240, 56, '#ffd93b', 'center', '800');
+  text('You cleared all three scenes.', 640, 304, 26, '#d7e6f2', 'center', '600');
+  text(`Total time ${fmtTime(state.totalTime)}  ·  Mistakes ${state.totalMistakes}`,
+    640, 350, 24, '#a9c4da', 'center', '600');
+  text(state.totalMistakes === 0 ? 'A flawless hunt — not one wrong click!'
+    : 'Play again and try to beat your time.', 640, 392, 21, '#7e9ab3', 'center', '600');
+  button(480, 430, 320, 62, '↺  Play again', startGame, true);
+  text('or press Enter', 640, 524, 18, '#7e9ab3', 'center', '600');
+}
+
+function render(now) {
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#1b2c3f');
+  bg.addColorStop(1, '#14202e');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  buttons = [];
+  if (state.mode === 'title') drawTitle(now);
+  else if (state.mode === 'clear') drawClear();
+  else if (state.mode === 'win') drawWin();
+  else drawPlay(now);
+}
+
+// ---- input ----------------------------------------------------------------
+function toCanvas(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((event.clientX - rect.left) / rect.width) * W,
+    y: ((event.clientY - rect.top) / rect.height) * H,
+  };
+}
+canvas.addEventListener('pointerdown', (event) => {
+  canvas.focus();
+  const p = toCanvas(event);
+  for (const b of buttons) {
+    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
+      b.action();
+      return;
+    }
+  }
+  guess(p.x, p.y);
+});
+canvas.addEventListener('pointermove', (event) => {
+  const p = toCanvas(event);
+  state.cursor.x = p.x;
+  state.cursor.y = p.y;
 });
 
-cv.addEventListener('pointerdown', (ev) => {
-  if (state.screen === 'title') { startLevel(0); return; }
-  if (state.screen === 'clear') { startLevel(state.level + 1); return; }
-  if (state.screen === 'done') {
-    state.totalTime = 0; state.totalMistakes = 0; startLevel(0); return;
+window.addEventListener('keydown', (event) => {
+  const key = event.key;
+  if (key === 'Enter' || key === ' ') {
+    if (state.mode === 'title' || state.mode === 'win') { startGame(); return; }
+    if (state.mode === 'clear') { startScene(state.scene + 1); return; }
+    state.cursor.shown = true;
+    guess(state.cursor.x, state.cursor.y);
+    event.preventDefault();
+    return;
   }
-  const p = panelPoint(ev);
-  if (p) {
-    state.cursor = { x: p.nx, y: p.ny, side: p.side };
-    guess(p.nx, p.ny);
-  }
+  if (state.mode !== 'play') return;
+  const step = event.shiftKey ? 42 : 16;
+  const move = {
+    ArrowLeft: [-step, 0], ArrowRight: [step, 0],
+    ArrowUp: [0, -step], ArrowDown: [0, step],
+  }[key];
+  if (move) {
+    state.cursor.shown = true;
+    state.cursor.x = Math.min(W - 8, Math.max(8, state.cursor.x + move[0]));
+    state.cursor.y = Math.min(H - 8, Math.max(8, state.cursor.y + move[1]));
+    event.preventDefault();
+  } else if (key === 'h' || key === 'H') useHint();
+  else if (key === 'r' || key === 'R') startScene(state.scene);
+  else if (key >= '1' && key <= String(SCENES.length)) startScene(Number(key) - 1);
 });
 
-window.addEventListener('keydown', (ev) => {
-  const step = ev.shiftKey ? 0.02 : 0.055;
-  if (state.screen === 'title' && (ev.key === 'Enter' || ev.key === ' ')) {
-    startLevel(0); ev.preventDefault(); return;
-  }
-  if (state.screen === 'clear' && (ev.key === 'Enter' || ev.key === ' ')) {
-    startLevel(state.level + 1); ev.preventDefault(); return;
-  }
-  if (state.screen === 'done' && (ev.key === 'Enter' || ev.key === ' ')) {
-    state.totalTime = 0; state.totalMistakes = 0; startLevel(0);
-    ev.preventDefault(); return;
-  }
-  switch (ev.key) {
-    case 'ArrowLeft': state.cursor.x = Math.max(0, state.cursor.x - step); break;
-    case 'ArrowRight': state.cursor.x = Math.min(1, state.cursor.x + step); break;
-    case 'ArrowUp': state.cursor.y = Math.max(0, state.cursor.y - step); break;
-    case 'ArrowDown': state.cursor.y = Math.min(1, state.cursor.y + step); break;
-    case 'Tab':
-      state.cursor.side = state.cursor.side === 'L' ? 'R' : 'L';
-      break;
-    case 'Enter': case ' ':
-      guess(state.cursor.x, state.cursor.y);
-      break;
-    case 'h': case 'H': useHint(); break;
-    case 'r': case 'R': startLevel(state.level); break;
-    case '1': case '2': case '3': startLevel(Number(ev.key) - 1); break;
-    default: return;
-  }
-  ev.preventDefault();
-});
-
-// Screenshot presets (?shot=...): deterministic mid-hunt states so the
-// entry screenshots are real renders of this code — cover shows two
-// near-identical pictures, rings on found differences, several still
-// unfound, and the remaining counter.
+// ---- screenshot presets (?shot=...) ---------------------------------------
+// Deterministic mid-hunt states for the store screenshots: some differences
+// already ringed, the rest still hiding, counter showing what is left.
+function applyShot(name) {
+  state.frozen = true;
+  if (name === 'title') { state.mode = 'title'; return; }
+  const presets = {
+    hunt: { scene: 0, found: [0, 3, 5], mistakes: 1, hints: 0, elapsed: 47 },
+    harbor: { scene: 1, found: [1, 2], mistakes: 2, hints: 1, elapsed: 83 },
+    snow: { scene: 2, found: [0, 3, 4], mistakes: 0, hints: 0, elapsed: 35 },
+  };
+  const preset = presets[name];
+  if (!preset) return;
+  state.scene = preset.scene;
+  state.found = new Set(preset.found);
+  state.mistakes = preset.mistakes;
+  state.hints = preset.hints;
+  state.elapsed = preset.elapsed;
+  state.mode = 'play';
+  state.cursor = { x: FRAMES[1].x + FRAMES[1].w * 0.62, y: FRAMES[1].y + FRAMES[1].h * 0.68, shown: true };
+  say(`Found it — ${scene().diffs[preset.found[preset.found.length - 1]].label}. ${remaining()} to go!`, 9999);
+}
 const shot = new URLSearchParams(location.search).get('shot');
-if (shot === 'hunt') {
-  startLevel(0);
-  state.found = new Set([0, 3, 6]);
-  state.mistakes = 1;
-  state.elapsed = 74;
-  state.startedAt = performance.now() - 74000;
-  state.cursor = { x: 0.62, y: 0.55, side: 'R' };
-  state.message = 'Found: the cat changed colour. 4 to go.';
-  state.messageUntil = performance.now() + 60000;
-} else if (shot === 'garden') {
-  startLevel(1);
-  state.found = new Set([1, 3]);
-  state.elapsed = 52;
-  state.startedAt = performance.now() - 52000;
-  state.cursor = { x: 0.78, y: 0.30, side: 'L' };
-  state.message = 'Found: the tulips changed colour. 5 to go.';
-  state.messageUntil = performance.now() + 60000;
-} else if (shot === 'harbor') {
-  startLevel(2);
-  state.found = new Set([1, 2, 4]);
-  state.mistakes = 2;
-  state.elapsed = 96;
-  state.startedAt = performance.now() - 96000;
-  state.cursor = { x: 0.82, y: 0.15, side: 'R' };
-  state.message = 'Found: the sail changed colour. 4 to go.';
-  state.messageUntil = performance.now() + 60000;
-} else if (shot === 'title') {
-  state.screen = 'title';
-  state.level = 0;
+if (shot) applyShot(shot);
+
+// ---- main loop --------------------------------------------------------------
+function tick(now) {
+  if (state.mode === 'play' && !state.frozen) {
+    state.elapsed = (now - state.startedAt) / 1000;
+  }
+  render(now);
+  requestAnimationFrame(tick);
 }
-requestAnimationFrame(draw);
+canvas.focus();
+requestAnimationFrame(tick);
